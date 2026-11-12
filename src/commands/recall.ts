@@ -444,8 +444,10 @@ export async function recallVerbForCaller(engine: BrainEngine, args: string[], r
 }
 
 export type RecallVerbResult = {
-  facts: Array<{ fact_id: string; fact: string; kind: string; entity_slug: string | null; provenance: string; relevance?: number }>;
+  facts: Array<{ fact_id: string; fact: string; kind: string; entity_slug: string | null; provenance: string; relevance?: number; rank_score?: number; contested?: { fact_id?: string } }>;
   facts_order?: 'relevance' | 'newest';
+  facts_groups?: Array<{ source_id: string; entity_slug: string | null; fact_ids: string[] }>;
+  entity_unspecified?: { candidates: Array<{ source_id: string; entity_slug: string }>; suggestion: string };
   facts_degraded?: { reason?: string; unembedded?: number };
   results?: Array<{ slug: string; title: string | null; evidence: string; chunk: string | null }>;
   search_degraded?: string;
@@ -502,6 +504,11 @@ async function recallVerbResult(engine: BrainEngine, flags: ParsedFlags, sourceI
     } : {}),
   };
   const stamped = (result: RecallVerbResult, stamp: RecallVerbResult['degraded'] | null): RecallVerbResult => (stamp ? { ...result, degraded: stamp } : result);
+  if (process.env.GBRAIN_ENFORCED_MEMBER !== undefined) { // GST-2476 G2: read as the enforced member's stdio server would answer
+    const { enforcedRead } = await import('../cli/enforced-member.ts');
+    const result = await enforcedRead(engine, 'recall', 'recall', params, { sourceId: ctx.sourceId, config: ctx.config }) as RecallVerbResult;
+    return stamped(result, degradedStampFor('recall', result, null, []));
+  }
   if (!oneShot || !isThinClient(ctx.config)) {
     const result = await op.handler(ctx, params) as RecallVerbResult;
     return stamped(result, degradedStampFor('recall', result, { retrieval }, notices));
@@ -527,9 +534,18 @@ export async function renderRecallVerbResult(flags: ParsedFlags, result: RecallV
   const lines: string[] = [];
   if (result.facts.length) {
     lines.push(result.facts_order === 'relevance' ? 'Facts (ranked by relevance to the question):' : 'Facts:');
-    for (const f of result.facts) {
-      lines.push(`  #${f.fact_id} [${f.kind}]${f.entity_slug ? ` (${f.entity_slug})` : ''} ${f.fact} — ${f.provenance}${typeof f.relevance === 'number' ? ` (relevance ${f.relevance.toFixed(2)})` : ''}`);
+    const factLine = (f: RecallVerbResult['facts'][number], indent: string) =>
+      `${indent}#${f.fact_id} [${f.kind}]${f.entity_slug ? ` (${f.entity_slug})` : ''} ${f.fact} — ${f.provenance}${typeof f.relevance === 'number' ? ` (relevance ${f.relevance.toFixed(2)})` : ''}${f.contested?.fact_id ? ` (contested by #${f.contested.fact_id})` : ''}`;
+    const byId = new Map(result.facts.map(f => [f.fact_id, f]));
+    if (result.facts_groups?.length) {
+      for (const g of result.facts_groups) {
+        lines.push(`  ${g.entity_slug ?? 'No entity'}:`);
+        for (const id of g.fact_ids) { const f = byId.get(id); if (f) lines.push(factLine(f, '    ')); }
+      }
+    } else {
+      for (const f of result.facts) lines.push(factLine(f, '  '));
     }
+    if (result.entity_unspecified) lines.push(`note: ${result.entity_unspecified.candidates.length} entities answer this question; rerun with an entity to read one (${result.entity_unspecified.candidates.map(c => c.entity_slug).join(', ')}).`);
   }
   if (result.results?.length) {
     lines.push('Pages:');
@@ -697,14 +713,19 @@ async function runRecallOnce(
   const resolvedSince: Date | null = cursor ? cursor.since : flags.since;
   // #6945: only the local cursor read can page (oldest first, by keyset);
   // thin-client and --supersessions keep the newest-N window.
-  const pageable = cursor !== null && !thinClient && !flags.supersessions;
+  const enforced = process.env.GBRAIN_ENFORCED_MEMBER !== undefined; // GST-2476 G2: the remote arm, answered in process as the member
+  const pageable = cursor !== null && !thinClient && !enforced && !flags.supersessions;
 
   let rows: FactRow[];
   let pendingCount: number | undefined;
 
-  if (thinClient) {
+  if (thinClient || enforced) {
     const cfg = loadConfig();
     const { callRemoteTool, unpackToolResult } = await import('../core/mcp-client.ts');
+    const { enforcedRead } = await import('../cli/enforced-member.ts');
+    const fetchRecall = async <T>(p: Record<string, unknown>): Promise<T> => (enforced
+      ? await enforcedRead(engine, 'recall', 'recall', p, { sourceId }) as T
+      : unpackToolResult<T>(await callRemoteTool(cfg!, 'recall', p, { timeoutMs: 30_000 })));
     const params: Record<string, unknown> = {
       limit: flags.limit,
       include_expired: flags.includeExpired,
@@ -721,12 +742,11 @@ async function runRecallOnce(
     // explicit `--source default` silently queried a different source.
     if (sourceId !== 'default' || flags.sourceExplicit) params.source_id = sourceId;
 
-    const raw = await callRemoteTool(cfg!, 'recall', params, { timeoutMs: 30_000 });
-    const unpacked = unpackToolResult<{
+    const unpacked = await fetchRecall<{
       facts: Array<Record<string, unknown>>;
       total: number;
       pending_consolidation_count?: number;
-    }>(raw);
+    }>(params);
     rows = unpacked.facts.map(remoteFactToRow);
     pendingCount = unpacked.pending_consolidation_count;
 
@@ -737,12 +757,11 @@ async function runRecallOnce(
     if (entityTextFallbackApplies(flags, rows.length)) {
       const fbParams: Record<string, unknown> = { ...params, grep: flags.entity!.toLowerCase() };
       delete fbParams.entity;
-      const fbRaw = await callRemoteTool(cfg!, 'recall', fbParams, { timeoutMs: 30_000 });
-      const fb = unpackToolResult<{
+      const fb = await fetchRecall<{
         facts: Array<Record<string, unknown>>;
         total: number;
         pending_consolidation_count?: number;
-      }>(fbRaw);
+      }>(fbParams);
       if (fb.facts.length > 0) {
         noteEntityTextFallback(flags.entity!, fb.facts.length);
         rows = fb.facts.map(remoteFactToRow);

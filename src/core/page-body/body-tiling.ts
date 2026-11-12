@@ -46,17 +46,19 @@ export const LIVE_READ_ATTEMPTS = 3;
  * when a body is published between the statements; reading the live rows and the page in two statements compared one
  * generation's rows with the next one's size and refused a healthy page `page_body_rows_unreadable`. A live read whose
  * generation no longer tiles because a publish retired it meanwhile (its rows gone) reads the new live generation, up to
- * LIVE_READ_ATTEMPTS times; an explicit generation, or a live one that did not move, refuses as before.
+ * LIVE_READ_ATTEMPTS times; an explicit generation, or a live one that did not move, refuses as before. `bodyBytes`: the
+ * size the caller read with an explicit generation (a snapshot's body_bytes), checked instead of the size a retained
+ * version records, so a generation whose version was pruned never passes on the prefix the live generation shares.
  */
 export async function readTiledManifest(engine: Pick<BrainEngine, 'executeRaw' | 'readManifest'>, pageId: number,
-  generation?: number): Promise<{ generation: number | null; rows: ManifestRow[] }> {
+  generation?: number, bodyBytes?: number): Promise<{ generation: number | null; rows: ManifestRow[] }> {
   const live = async () => (await engine.executeRaw<{ body_generation: unknown; body_bytes: unknown }>('SELECT body_generation, body_bytes FROM pages WHERE id=$1', [pageId]))[0];
   for (let attempt = 1; ; attempt++) {
     const page = generation === undefined ? await live() : null;
     const at = generation ?? (page ? Number(page.body_generation) : null);
     const rows = await engine.readManifest(pageId, at === null ? {} : { generation: at });
     try {
-      await assertGenerationTiles(engine, pageId, at ?? undefined, rows, page ? Number(page.body_bytes ?? 0) : undefined);
+      await assertGenerationTiles(engine, pageId, at ?? undefined, rows, page ? Number(page.body_bytes ?? 0) : bodyBytes);
       return { generation: at, rows };
     } catch (error) {
       const now = generation === undefined && attempt < LIVE_READ_ATTEMPTS ? await live() : undefined;
@@ -88,7 +90,7 @@ export interface UntiledPage {
 }
 
 /**
- * GST-1209: the live (not deleted) pages stored in segments whose live generation's rows do not cover body_bytes gapless
+ * GST-1209: the live (not deleted) pages of unarchived sources stored in segments whose live generation's rows do not cover body_bytes gapless
  * from 0, so every read of them refuses page_body_rows_unreadable. One aggregate per page over its live rows, read-only;
  * `sourceIds` and `slugs` narrow the scan, `limit` bounds the list (ordered by source and slug).
  */
@@ -97,7 +99,7 @@ export async function untiledSegmentedPages(engine: Pick<BrainEngine, 'executeRa
   const rows = await engine.executeRaw<{ id: number; source_id: string; slug: string; revision: string; body_generation: unknown; body_bytes: unknown;
     segment_count: number | null; source_path: string | null; n: unknown; covered: unknown; gapless: boolean }>(
     `SELECT p.id, p.source_id, p.slug, p.knowledge_revision::text AS revision, p.body_generation, p.body_bytes, p.segment_count, p.source_path, t.n, t.covered, t.gapless
-       FROM pages p CROSS JOIN LATERAL (${liveTilingSql('p')}) t
+       FROM pages p JOIN sources s ON s.id = p.source_id AND s.archived IS NOT TRUE CROSS JOIN LATERAL (${liveTilingSql('p')}) t
       WHERE p.body_storage = 'segmented' AND p.deleted_at IS NULL AND ($1::text[] IS NULL OR p.source_id = ANY($1::text[]))
         AND ($2::text[] IS NULL OR p.slug = ANY($2::text[])) AND ${untiledSql('p', 't')}
       ORDER BY p.source_id, p.slug LIMIT $3`, [opts.sourceIds ? [...opts.sourceIds] : null, opts.slugs ? [...opts.slugs] : null, opts.limit ?? 1000]);

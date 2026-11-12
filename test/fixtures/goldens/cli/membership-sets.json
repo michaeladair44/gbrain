@@ -73,8 +73,10 @@
         "diag",
         "edge-proposals",
         "feedback",
+        "memory-proposals",
         "questions",
         "trust",
+        "wakeshift",
         "watch"
       ],
       "selfHelpNotInCliOnly": [],
@@ -164,6 +166,7 @@
         "lsd",
         "maintain",
         "mcp",
+        "memory-proposals",
         "migrate",
         "models",
         "mounts",
@@ -201,6 +204,7 @@
         "self-upgrade",
         "serve",
         "setup",
+        "skill-resolver",
         "skillify",
         "skillopt",
         "skillpack",
@@ -217,6 +221,7 @@
         "trust",
         "upgrade",
         "waiting",
+        "wakeshift",
         "watch",
         "whoknows"
       ],
@@ -280,6 +285,7 @@
         "lsd",
         "maintain",
         "mcp",
+        "memory-proposals",
         "migrate",
         "models",
         "mounts",
@@ -306,6 +312,7 @@
         "schema",
         "self-upgrade",
         "setup",
+        "skill-resolver",
         "skillify",
         "skillopt",
         "skillpack",
@@ -320,6 +327,7 @@
         "trust",
         "upgrade",
         "waiting",
+        "wakeshift",
         "watch",
         "whoknows"
       ],
@@ -349,6 +357,7 @@
         "loops",
         "lsd",
         "maintain",
+        "memory-proposals",
         "migrate",
         "models",
         "orphans",
@@ -365,6 +374,7 @@
         "transcripts",
         "trust",
         "waiting",
+        "wakeshift",
         "watch",
         "whoknows"
       ],
@@ -375,6 +385,7 @@
         "hook",
         "post-upgrade",
         "self-upgrade",
+        "skill-resolver",
         "trust",
         "upgrade"
       ],
@@ -405,6 +416,7 @@
         "feedback",
         "files",
         "integrity",
+        "memory-proposals",
         "migrate",
         "orphans",
         "pages",
@@ -422,6 +434,7 @@
         "takes",
         "transcripts",
         "trust",
+        "wakeshift",
         "watch"
       ],
       "THIN_CLIENT_REFUSE_HINTS": [

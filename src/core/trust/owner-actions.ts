@@ -27,6 +27,7 @@ import type { OwnerConfirmation } from './confirm.ts';
 import { tierRaiseFix } from './confirm.ts';
 import { releaseSuppressedFields, suppressedFields } from '../belief/purge.ts';
 import { decideTrustProposal } from './decide.ts';
+import { heldLabelsText } from './page-write.ts';
 import { resolveContestedFactOnConfirm } from './supersede-handlers.ts';
 import { getTrustProposal, pendingTrustProposalsFor, trustProposalRef, type TrustDecisionResult, type TrustProposalRow } from './proposals.ts';
 import {
@@ -42,6 +43,7 @@ import { withCoordinatedWrite, withTrustPromotion, withWriteAttribution, withWri
 import { maintenanceAttribution } from '../persistence/attribution.ts';
 import { managedPersistenceEnabled } from '../persistence/ownership.ts';
 import { lockedBeliefBatch } from '../belief/writers.ts';
+import { claimColumns } from '../facts/typed-claim.ts';
 import {
   addTrustAllowRule, getTrustAllowRule, normalizeTrustAllowRule, parseAllowRuleRef, principalLabel, removeTrustAllowRule, type TrustAllowRule,
 } from './allow-rules.ts';
@@ -247,7 +249,7 @@ async function publishReleasedFact(tx: BrainEngine, hold: WriteGateHold): Promis
     fact: String(p.fact ?? ''), kind: (str(p.kind) ?? 'fact') as never, entity_slug: str(p.entity_slug), visibility: (p.visibility === 'world' ? 'world' : 'private'),
     source: str(p.source) ?? `trust release h${hold.id}`, context: str(p.context), source_session: str(p.source_session), confidence: 1,
     valid_from: str(p.valid_from) ? new Date(String(p.valid_from)) : new Date(), valid_until: str(p.valid_until) ? new Date(String(p.valid_until)) : null,
-    embedding: null, embedding_model: null,
+    embedding: null, embedding_model: null, ...claimColumns(p as never),
   }, { source_id: hold.source_id }))));
   if (await managedPersistenceEnabled(tx)) await withCoordinatedWrite(tx, [hold.source_id], write, await maintenanceAttribution(tx));
   else await withWriteAttribution(tx, await maintenanceAttribution(tx), write);
@@ -307,9 +309,13 @@ function proposalSummary(p: TrustProposalRow, verb: 'Accept' | 'Dismiss' | 'Reve
   if (p.action === 'lower_page') {
     const s = lowerPageState(p);
     const page = pageRef(p.source_id, s.slug);
-    if (verb === 'Accept') return `Endorse the agent edit of ${page}: raise it from "${trustLabel(s.edited_tier)}" to "confirmed by you"`;
+    // GST-2518: the privacy labels the edit asked for and the page kept.
+    const labels = s.labels ? heldLabelsText(s.labels) : '';
+    // GST-2521: on an agent page, accept changes only the labels.
+    if (verb === 'Accept' && s.labels_only) return `Change the privacy labels of ${page}: ${labels}; the page stays "${trustLabel(s.edited_tier)}"`;
+    if (verb === 'Accept') return `Endorse the agent edit of ${page}: raise it from "${trustLabel(s.edited_tier)}" to "confirmed by you"${labels ? ` and change its privacy labels: ${labels}` : ''}`;
     if (verb === 'Revert') return `Revert the agent edit of ${page}: restore version ${s.version_id ?? '?'} and its tier "${trustLabel(s.prior_tier)}"`;
-    return `Dismiss ${trustProposalRef(p.id)}: ${page} stays "${trustLabel(s.edited_tier)}"`;
+    return `Dismiss ${trustProposalRef(p.id)}: ${page} stays "${trustLabel(s.edited_tier)}"${labels ? ' and keeps its privacy labels' : ''}`;
   }
   const target = `${p.target_table === 'facts' ? 'f' : p.target_table === 'takes' ? 't' : p.target_table === 'timeline_entries' ? 'timeline row ' : ''}${p.target_id}`;
   const related = p.related_id === null ? '' : ` with ${p.related_table === 'facts' ? 'f' : p.related_table === 'takes' ? 't' : ''}${p.related_id}`;

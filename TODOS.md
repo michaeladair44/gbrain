@@ -1,5 +1,20 @@
 # TODOS
 
+## Busy-agent soak cell follow-ups (filed 2026-11-11, GBRA-332, #8829)
+
+- [ ] **P2 — Refresh diverged-publish child waits 0 s for the push lock (#8975).** **What:** a refresh whose checkout diverged publishes through a child that runs `commit-push` with `GBRAIN_PUBLISH_LOCK_WAIT_SECONDS=0` (`publishInChild` in `worktree-refresh.ts`), so a refresh tick racing another committer refuses `push_unconfirmed` instead of waiting its turn. The busy-agent soak cell's mode (h) shows it as an informational red, parked by its `.github/nightly-known-red.tsv` row. **Fix:** give the child the normal push-lock wait, then delete the known-red row. **Effort:** S. **Priority:** P2.
+
+## Local edit adoption follow-ups (filed 2026-11-07, GBRA-341, #8755)
+
+- [ ] **P2 — Harden `adopt_local_edits` before any source turns it on (#8755).** **What:** the adoption can import merge-conflict markers, adopt an editor's stale save over gbrain's committed write, read a huge file whole, hold the worktree queue through its quiet window, leave its Git commit behind when the publication transaction rolls back, and treat a nested checkout's unreadable `HEAD` as repo-less. **Fix:** per item in #8755. **Effort:** M. **Priority:** P2.
+
+## Memory train follow-ups (filed 2026-11-04, GBRA-286, #8481)
+
+- [ ] **P3 — `extraction_pending`'s local relink argv can carry fenced fact text (#8597).** **What:** running the owner's relink action stores the quote fence as fact text. **Fix:** unquote before building the argv. **Effort:** S. **Priority:** P3.
+- [ ] **P3 — The `sync_write_through_off` forget refusal has no typed fix and reads as transient (#8599).** **What:** an agent may retry instead of asking the user. **Fix:** an `ask_user` fix naming the config change. **Effort:** S. **Priority:** P3.
+- [ ] **P3 — `forget_fact`'s description still says a withdrawal stays in the database when write-through is off (#8600).** **Fix:** reword to the refusal. **Effort:** S. **Priority:** P3.
+- [ ] **P3 — `checkFactAgainstSaved` is exported with no caller after the #7809 removal (#8601).** **Fix:** delete it. **Effort:** S. **Priority:** P3.
+
 ## SkillOpt E1/B1 follow-ups (filed 2026-11-01, GBRA-274, #8408)
 
 - [ ] **P2 — SkillOpt review follow-ups (#8415).** **What:** held-out deferral on abort and the receipt's pending-champion score; final test eval on an unchanged skill; preflight prices the test eval at 2 runs per task instead of 6; resume does not pin the hook, criteria or cost scope; `--resume` with an unloadable checkpoint starts fresh; the one-shot output-cap check runs after baseline spend; one accepted one-shot step can replace the whole body; cat31 config C changed meaning; stale docs and comments. **Fix:** per item in #8415. **Effort:** S-M each. **Priority:** P2.
@@ -2334,7 +2349,7 @@ deferred M-effort issues above are NOT repeated here.
 - [ ] **P3 — Integrity for the from-source / `latest-stable` install paths.** **What:** the
   compiled-binary self-update now verifies the GitHub build-provenance attestation before
   installing (`src/core/binary-self-update.ts`), but the primary documented install
-  (`bun install -g github:garrytan/gbrain#latest-stable`, a force-moved tag) and the
+  (`bun install -g github:garrytan/gbrain#stable`, a force-moved tag) and the
   force-published `codex-plugin` branch / template repo remain TLS+GitHub trust-on-first-use.
   **Why:** those paths are how most users actually install; a compromised GitHub account could
   serve an unverified tree. **Context:** documented as a residual in SECURITY.md

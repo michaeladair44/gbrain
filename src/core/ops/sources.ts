@@ -51,7 +51,11 @@ const whoami: Operation = {
     const { accessView, appliedAccessSummary, credentialAccessView, stdioAccessView } = await import('../access/caller.ts');
     // GBRA-231: the view this call is answered under (the shared-agent audience when the harness asserted one), so a
     // model can check it when its harness does not forward _meta.access.
-    const withApplied = async <T extends object>(view: T) => ({ ...view, applied: await appliedAccessSummary(ctx.engine, ctx.auth, [ctx.sourceId, ...(ctx.localFederatedSourceIds ?? [])]) });
+    // GST-2490: and, while the owner opt-in is on, that the owner reads the pages kept to this caller; GBRA-108: and,
+    // while access.members_read_lineage is on, that members read the derived pages of pages listed to them.
+    const withApplied = async <T extends object>(view: T) => ({ ...view, applied: await appliedAccessSummary(ctx.engine, ctx.auth, [ctx.sourceId, ...(ctx.localFederatedSourceIds ?? [])]),
+      ...await (await import('../access/owner.ts')).ownerReadsRestrictedNotice(ctx.engine),
+      ...await (await import('../access/lineage.ts')).membersReadLineageNotice(ctx.engine) });
     if (ctx.remote === false) {
       // GBRA-218: a local --as <member> preview reports the member it reads as; the plain local CLI reads every page.
       const access = ctx.applyRemoteReadPolicy && ctx.accessIdentity?.length ? accessView(ctx.accessIdentity, 'as')
@@ -70,7 +74,7 @@ const whoami: Operation = {
         if (verified.remote) scopes = verified.grant.scopes;
       } catch { /* no registration: no scopes */ }
       const session = ctx.stdioSurface;
-      return { transport: 'stdio', scopes, ...(session ? { surface: session.surface, surface_source: session.source } : {}), access: await withApplied(await stdioAccessView(ctx.engine)), readiness: readiness('stdio') };
+      return { transport: 'stdio', scopes, ...(session ? { surface: session.surface, surface_source: session.source } : {}), access: await withApplied(await stdioAccessView(ctx.engine, ctx.stdioMember)), readiness: readiness('stdio') };
     }
     if (!ctx.auth) {
       throw opError(
@@ -141,7 +145,7 @@ const sources_add: Operation = {
   mutating: true,
   scope: 'sources_admin',
   handler: async (ctx, p) => {
-    const { addSource } = await import('../sources-ops.ts');
+    const { addSource, SourceOpError } = await import('../sources-ops.ts');
     if(ctx.remote!==false&&await (await import('../persistence/ownership.ts')).managedPersistenceEnabled(ctx.engine))
       throw managedLifecycleRefusal(ctx, ['sources', 'add', ...sourceIdArg(p.id), ...(typeof p.url === 'string' && /^https:\/\/\S+$/.test(p.url) ? ['--url', p.url] : [])]);
 
@@ -180,9 +184,15 @@ const sources_add: Operation = {
       name: p.name as string | undefined,
       localPath: remotePath,
       remoteUrl: p.url as string | undefined,
+      addedByRemoteCaller: !isLocal,
       federated:
         p.federated === undefined ? null : (p.federated as boolean),
       cloneDir: remoteCloneDir,
+    }).catch((err: unknown) => {
+      // git's own error names the far end and how it answered; a remote caller gets a fixed message, the host log keeps it.
+      if (isLocal || !(err instanceof SourceOpError) || err.code !== 'clone_failed') throw err;
+      console.error(`[gbrain] sources_add ${String(p.id)}: ${err.message}`);
+      throw new SourceOpError('clone_failed', 'git clone failed for this URL. The brain host\'s log has the reason.', err);
     });
     const { redactSourceConfig } = await import('../source-config-redact.ts');
     const { parseSourceConfig } = await import('../sources-load.ts');

@@ -1,6 +1,6 @@
 import { prepareRemoteJob, prepareRemoteAgent, assertRemoteJobControl } from '../minions/submission-authority.ts';
 import type { MinionJob } from '../minions/types.ts';
-import { jobActorSql, NO_JOB_ACTOR, type JobActor } from '../minions/types.ts';
+import { jobActorSql, jobAudienceKey, type JobActor } from '../minions/types.ts';
 import { currentCallerAccess } from '../search/private-visibility.ts';
 
 function publicJob(job: MinionJob) {
@@ -82,7 +82,7 @@ import {
  *     `data->>'__owner_client_id'`. Missing identity → permission_denied
  *     (fail closed, mirroring get_agent_job).
  */
-function agentOwnerFence(ctx: OperationContext, opName: string): string | null {
+export function agentOwnerFence(ctx: OperationContext, opName: string): string | null {
   if (ctx.remote === false) return null;
   const scopes = ctx.auth?.scopes;
   if (scopes && hasScope(scopes, 'admin')) return null;
@@ -108,7 +108,7 @@ function getJobFix(id: unknown, why: string): Action {
 }
 
 /** A1 frozen pair: a missing job keeps `error: invalid_params` and reports `code: not_found`. */
-function jobNotFound(message: string): OperationError {
+export function jobNotFound(message: string): OperationError {
   return opError('not_found', message,
     'No job with that id is visible to this caller (jobs owned by another client read as missing). List jobs to find the right id.',
     { legacy_error: 'invalid_params', fix: listJobsFix('Lists the jobs this caller can see, with their ids and status.') });
@@ -126,7 +126,7 @@ function jobStateError(id: unknown, message: string, need: string): OperationErr
  * design (anti-enumeration): both throw the SAME error the unfenced path
  * throws for a missing id.
  */
-async function assertJobOwned(ctx: OperationContext, id: number, owner: string): Promise<void> {
+export async function assertJobOwned(ctx: OperationContext, id: number, owner: string): Promise<void> {
   const rows = await ctx.engine.executeRaw<{ id: number }>(
     `SELECT id FROM minion_jobs WHERE id = $1 AND data->>'__owner_client_id' = $2 AND ${jobActorSql(3)}`,
     [id, owner, ...callerJobActor()],
@@ -349,12 +349,13 @@ function delegationDenied(ctx: OperationContext, error: Error & { reasons: strin
 //   3. The dispatcher is the subagent handler with the gateway-native loop
 //      (agent.use_gateway_loop is auto-on for submit_agent jobs).
 /**
- * GST-359 C2: the caller's attested actor, matched against a job's accepted grant (jobActorSql in minions/types.ts). A remote
- * agent job never coalesces (queue.add coalesces application jobs only), so two people's submissions stay two jobs.
+ * GST-359 C2: the caller's attested actor, else its audience, matched against a job's accepted grant (jobActorSql in
+ * minions/types.ts) the way prepareRemoteAgent stores them. A remote agent job never coalesces (queue.add coalesces
+ * application jobs only), so two people's submissions stay two jobs.
  */
 function callerJobActor(): JobActor {
-  const actor = currentCallerAccess().actor;
-  return actor ? [actor.system, actor.external_id, actor.member] : NO_JOB_ACTOR;
+  const { actor, audience } = currentCallerAccess();
+  return actor ? [actor.system, actor.external_id, actor.member, ''] : ['', '', '', jobAudienceKey(audience)];
 }
 
 const submit_agent: Operation = {
