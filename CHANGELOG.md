@@ -10,6 +10,21 @@ credits are retained; no result has been reassigned to another provider. Origina
 identifiers and attribution are available in the pre-removal Git revision
 `6040075c6cb95be5881cc2e1b76ef7d71f4e5d29` (retained on 2026-09-23).
 
+## [Unreleased]
+
+**Search answers about a quarter faster, and everyday CLI commands start sooner.** Measured on a 449-page Postgres brain (median of 9 to 15 runs, same machine, before and after):
+
+- A warm MCP `search` call takes 52 to 58 ms instead of 77 to 78 ms. The step that folds duplicate and redirect pages read each candidate page's body up to four times in one database query; it now reads it once (that query: 38 ms to 16 ms for 45 pages). Results are byte-identical apart from timing fields.
+- `gbrain search` from the shell takes 226 to 254 ms instead of 269 to 285 ms.
+- `gbrain get` takes 167 ms instead of 196 ms, and `gbrain list` 155 ms instead of 179 ms. `get` and `stats` no longer load all 300+ schema migrations just to read the latest schema number (modules loaded by `get`: 1,144 to 782), and the four AI provider SDKs now load only when a command actually builds a model client.
+
+### Itemized changes
+
+- `src/core/search/collapse.ts`: the page-facts read computes the trimmed bounded body once per row in a `LATERAL (… OFFSET 0)` subquery.
+- `src/core/generations/publish.ts`, `src/core/persistence/graduation-inventory.ts`: read the schema version from `schema-migrations/latest.generated.ts` instead of `migrate.ts`.
+- `src/core/ai/gateway.ts`: the OpenAI, Google, Anthropic and OpenAI-compatible client factories load their SDK on first call.
+- `test/cold-read-module-graph.test.ts`: pins that neither module loads the migration registry and that the gateway loads no provider SDK at import.
+
 ## [0.60.699.0] - 2026-11-12
 
 ### The Ubicloud gate VMs run a current git
