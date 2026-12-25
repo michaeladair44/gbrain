@@ -27,10 +27,11 @@ import { installAiSdkWarningWriter } from './sdk-warnings.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { listRecipes } from './recipes/index.ts';
-import { createOpenAI } from '@ai-sdk/openai';
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { createAnthropic } from '@ai-sdk/anthropic';
-import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+// Provider SDKs load when a client is first built, not with this module: ~40 ms of every CLI start, and most commands never call a model.
+const createOpenAI: typeof import('@ai-sdk/openai').createOpenAI = (...a) => require('@ai-sdk/openai').createOpenAI(...a);
+const createGoogleGenerativeAI: typeof import('@ai-sdk/google').createGoogleGenerativeAI = (...a) => require('@ai-sdk/google').createGoogleGenerativeAI(...a);
+const createAnthropic: typeof import('@ai-sdk/anthropic').createAnthropic = (...a) => require('@ai-sdk/anthropic').createAnthropic(...a);
+const createOpenAICompatible: typeof import('@ai-sdk/openai-compatible').createOpenAICompatible = (...a) => require('@ai-sdk/openai-compatible').createOpenAICompatible(...a);
 import { z } from 'zod';
 
 import { DEFAULT_CHARS_PER_TOKEN, DEFAULT_SAFETY_FACTOR, embedRequestMaxInputTokens, planEmbedRequests, rerankRequestMaxInputTokens, truncateEmbedInputs } from './embed-batch-plan.ts';

@@ -13,7 +13,7 @@ import { opError, OperationError } from '../ops/contract.ts';
 import { maintenanceTransaction } from '../persistence/attribution.ts';
 import { digest, jsonBytes } from '../persistence/digest.ts';
 import { faultPoint } from '../persistence/fault-points.ts';
-import { LATEST_VERSION } from '../migrate.ts';
+import { LATEST_SCHEMA_VERSION as LATEST_VERSION } from '../schema-migrations/latest.generated.ts';
 import { policyHash, readGenerationsConfig, type GenerationsConfig } from './config.ts';
 import type { DerivedRetiredBy } from '../persistence/derived-retirement-hold.ts';
 import type { GenerationAdapter, GenerationKey, HeldReason, InputState, ItemRow, Preimage, ProposedItem } from './contract.ts';

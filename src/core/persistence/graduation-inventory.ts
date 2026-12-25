@@ -7,7 +7,7 @@
  */
 import type { BrainEngine } from '../engine.ts';
 import { opError } from '../ops/contract.ts';
-import { LATEST_VERSION } from '../migrate.ts';
+import { LATEST_SCHEMA_VERSION as LATEST_VERSION } from '../schema-migrations/latest.generated.ts';
 import type { ColumnTransform, Inventory, InventoryClass, InventoryEntry, LossKind } from './engine-graduation.types.ts';
 
 type EngineKind = 'pglite' | 'postgres';

@@ -7,8 +7,13 @@
  *    into every cold read on a Postgres brain), and the active-pack loader
  *    behind search and entity does not load the pack mutation module
  *    (schema-pack/mutate.ts, the filesystem guard and the mutation audit).
- * 2. Fails when: ops/pages.ts imports page-mutations statically again, or
- *    load-active.ts takes a helper from mutate.ts again.
+ *    Neither does it load the schema-migration registry (300+ migration
+ *    modules) or the four AI provider SDKs, which only init/upgrade and a
+ *    model call need.
+ * 2. Fails when: ops/pages.ts imports page-mutations statically again,
+ *    load-active.ts takes a helper from mutate.ts again, a read-path module
+ *    takes LATEST_VERSION from migrate.ts instead of latest.generated.ts, or
+ *    gateway.ts imports a provider SDK at module load again.
  * 3. Existing coverage: test/cli-cold-start-registries.test.ts classifies
  *    load-time registrations; nothing pinned the size of a read's graph.
  * 4. Seam: none. A child process loads each module into a fresh registry.
@@ -36,5 +41,20 @@ describe('a cold read loads no write path', () => {
     const loaded = loadedBy('src/core/schema-pack/load-active.ts');
     expect(loaded).toContain('src/core/schema-pack/load-active.ts');
     expect(loaded.filter(f => f === 'src/core/schema-pack/mutate.ts' || f === 'src/core/schema-pack/mutate-audit.ts')).toEqual([]);
+  }, 60_000);
+
+  test('the generations publisher and the graduation inventory do not load the schema-migration registry', () => {
+    // `gbrain get` and `gbrain stats` load generations/publish.ts at runtime.
+    for (const entry of ['src/core/generations/publish.ts', 'src/core/persistence/graduation-inventory.ts']) {
+      const loaded = loadedBy(entry);
+      expect(loaded).toContain(entry);
+      expect(loaded.filter(f => f === 'src/core/migrate.ts' || f === 'src/core/schema-migrations/registry.generated.ts')).toEqual([]);
+    }
+  }, 60_000);
+
+  test('the AI gateway does not load a provider SDK until a client is built', () => {
+    const loaded = loadedBy('src/core/ai/gateway.ts');
+    expect(loaded).toContain('src/core/ai/gateway.ts');
+    expect(loaded.filter(f => /node_modules\/@ai-sdk\/(openai|openai-compatible|anthropic|google)\//.test(f))).toEqual([]);
   }, 60_000);
 });
